@@ -18,7 +18,7 @@ const money = (n) =>
     currency: "UYU",
     maximumFractionDigits: 2,
   }).format(n || 0);
-export default function Movements({ movements, onAdd }) {
+export default function Movements({ movements, onAdd, onDelete }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -403,11 +403,9 @@ export default function Movements({ movements, onAdd }) {
               </p>
             </div>
             <div className="modal-actions">
-              <button
-                className="btn-primary"
-                onClick={() => setSelectedMovement(null)}
-              >
-                Cerrar
+              <button className="btn-secondary" onClick={() => setSelectedMovement(null)}>Cerrar</button>
+              <button className="btn-danger" onClick={async () => { if (await onDelete(selectedMovement)) setSelectedMovement(null); }}>
+                Eliminar movimiento
               </button>
             </div>
           </section>

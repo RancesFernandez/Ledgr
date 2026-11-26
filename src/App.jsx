@@ -368,6 +368,7 @@ export default function App() {
     const { inventoryPurchase: _purchase, ...cleanData } = data;
     const movementData = {
       ...cleanData,
+      inventoryPurchase: { ...purchase, normalizedName: normalized },
       type: "expense",
       category: "Materia prima",
       amount: Number(purchase.totalCost),
@@ -783,6 +784,8 @@ export default function App() {
             concept: `Venta: ${r.name} × ${qty}`,
             category: "Ventas",
             amount: totalRevenue,
+            inventoryConsumption: needed.map(line => { const ingredient = ingredients.find(i => i.id === line.id); return {ingredientId: line.id, ingredientName: ingredient?.name || "Insumo", quantity: consumption(line, ingredient || {}, qty, r.yield), unit: ingredient?.unit || "un"}; }),
+            recipeId: r.id, quantity: qty,
             date: today,
             invoice: "",
             method: saleInfo.method || "Otro",
@@ -878,6 +881,10 @@ export default function App() {
             estimatedProfit,
             recipeId: r.id,
             quantity: qty,
+            inventoryConsumption: needed.map(line => {
+              const ingredient = ingredients.find(i => i.id === line.id);
+              return { ingredientId: line.id, ingredientName: ingredient?.name || "Insumo", quantity: consumption(line, ingredient || {}, qty, r.yield), unit: ingredient?.unit || "un" };
+            }),
             channel: saleInfo.channel || "Otro",
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -905,6 +912,42 @@ export default function App() {
       notify("La venta no se completó y no se descontó stock: " + e.message);
       return false;
     }
+  }
+  async function deleteMovement(movement) {
+    if (!window.confirm(`Eliminar “${movement.concept || "movimiento"}”? Se intentará revertir las cantidades de inventario asociadas. Esta acción no se puede deshacer.`)) return false;
+    try {
+      if (isDemo) {
+        if (movement.inventoryConsumption?.length) {
+          setIngredients(prev => prev.map(i => {
+            const line = movement.inventoryConsumption.find(x => x.ingredientId === i.id);
+            return line ? {...i, stock: Number(i.stock || 0) + Number(line.quantity || 0)} : i;
+          }));
+        }
+        if (movement.inventoryPurchase) {
+          const p = movement.inventoryPurchase;
+          setIngredients(prev => prev.map(i => i.id === p.ingredientId ? {...i, stock: Math.max(0,Number(i.stock||0)-Number(p.quantity||0))} : i));
+        }
+        setMovements(prev => prev.filter(x => x.id !== movement.id));
+        notify("Movimiento eliminado.");
+        return true;
+      }
+      if (!user) throw new Error("Iniciá sesión para eliminar.");
+      await runTransaction(db, async tx => {
+        const mRef=doc(db,"users",user.uid,"movements",movement.id);
+        const mSnap=await tx.get(mRef); if(!mSnap.exists()) throw new Error("El movimiento ya no existe.");
+        const lines=movement.inventoryConsumption||[];
+        const purchase=movement.inventoryPurchase;
+        const updates=[];
+        for(const line of lines){const ref=doc(db,"users",user.uid,"ingredients",line.ingredientId);const snap=await tx.get(ref);if(snap.exists())updates.push({ref,data:snap.data(),qty:Number(line.quantity||0),direction:"in"});}
+        if(purchase?.ingredientId){const ref=doc(db,"users",user.uid,"ingredients",purchase.ingredientId);const snap=await tx.get(ref);if(snap.exists())updates.push({ref,data:snap.data(),qty:Number(purchase.quantity||0),direction:"out"});}
+        updates.forEach(({ref,data,qty,direction})=>{const stock=Number(data.stock||0)+(direction==="in"?qty:-qty);if(stock<0)throw new Error("No se puede revertir la compra: el stock actual no alcanza para revertirla.");tx.update(ref,{stock,updatedAt:serverTimestamp()});});
+        tx.delete(mRef);
+      });
+      const [isnap,msnap]=await Promise.all([getDocs(collection(db,"users",user.uid,"ingredients")),getDocs(query(collection(db,"users",user.uid,"movements"),orderBy("createdAt","desc")))]);
+      setIngredients(isnap.docs.map(d=>({id:d.id,...d.data()})));setMovements(msnap.docs.map(d=>({id:d.id,...d.data()})));
+      notify("Movimiento eliminado y cantidades asociadas revertidas cuando había datos de vínculo.");
+      return true;
+    } catch(e){notify("No se pudo eliminar: "+e.message);return false;}
   }
   async function logout() {
     if (user && auth) await signOut(auth);
@@ -943,7 +986,7 @@ export default function App() {
         onNavigate={setActive}
       />
     ) : active === "movements" ? (
-      <Movements movements={movements} onAdd={() => setModal("movement")} />
+      <Movements movements={movements} onAdd={() => setModal("movement")} onDelete={deleteMovement} />
     ) : active === "inventory" ? (
       <Inventory
         ingredients={ingredients}

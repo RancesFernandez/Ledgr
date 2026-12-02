@@ -1,27 +1,152 @@
-import React, {useMemo, useState} from "react";
-import {TrendingUp, TriangleAlert} from "lucide-react";
-import {Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis} from "recharts";
-const money=n=>new Intl.NumberFormat("es-UY",{style:"currency",currency:"UYU",maximumFractionDigits:0}).format(n||0);
-const parseDate=m=>{const d=new Date(`${m.date||""}T12:00:00`);return Number.isNaN(d.getTime())?null:d};
-function startOf(d,mode){const x=new Date(d); if(mode==="year"){x.setMonth(0,1);x.setHours(0,0,0,0)} else if(mode==="month"){x.setDate(1);x.setHours(0,0,0,0)} else {x.setDate(x.getDate()-((x.getDay()+6)%7));x.setHours(0,0,0,0)} return x}
-function keyOf(d,mode){if(mode==="year")return String(d.getFullYear());if(mode==="month")return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;return `${d.getFullYear()}-W${Math.ceil((((d-startOf(new Date(d.getFullYear(),0,1),"week"))/86400000)+1)/7)}`;}
-function labelOf(d,mode){return mode==="year"?String(d.getFullYear()):mode==="month"?d.toLocaleDateString("es-UY",{month:"short",year:"2-digit"}):`${d.toLocaleDateString("es-UY",{day:"2-digit",month:"short"})}`}
-export default function Reports({movements=[],recipes=[],ingredients=[]}){
- const [mode,setMode]=useState("month"),[compare,setCompare]=useState(true),[count,setCount]=useState(6);
- const valid=movements.map(m=>({...m,_date:parseDate(m)})).filter(m=>m._date);
- const periods=useMemo(()=>{const map=new Map();valid.forEach(m=>{const d=startOf(m._date,mode),k=keyOf(d,mode);if(!map.has(k))map.set(k,{key:k,label:labelOf(d,mode),in:0,out:0});map.get(k)[m.type==="income"?"in":"out"]+=Number(m.amount||0)});return [...map.values()].sort((a,b)=>a.key.localeCompare(b.key));},[valid,mode]);
- const chart=periods.slice(-count), previous=compare?periods.slice(-count*2,-count):[];
- const income=chart.reduce((s,x)=>s+x.in,0),expense=chart.reduce((s,x)=>s+x.out,0);
- const prevIn=previous.reduce((s,x)=>s+x.in,0),prevOut=previous.reduce((s,x)=>s+x.out,0);
- const net=income-expense,prevNet=prevIn-prevOut;
- const percent=(now,old)=>old===0?(now===0?0:null):((now-old)/Math.abs(old))*100;
- const comparison=compare?chart.map((p,i)=>({...p,prevIn:previous[i]?.in||0,prevOut:previous[i]?.out||0})):chart;
- const ranked=recipes.map(r=>({name:r.name,profit:Number(r.price||0)}));
- return <div className="page-content"><div className="welcome-row"><div><p className="eyebrow">ANÁLISIS Y DECISIONES</p><h1>Los números cuentan.</h1><p className="muted">Explorá la evolución financiera y compará períodos.</p></div></div>
- <section className="panel report-chart-panel"><div className="panel-heading"><div><h2>Ingresos frente a egresos</h2><p className="muted">Elegí la granularidad y la cantidad de períodos.</p></div><span className="chart-unit">UYU</span></div>
- <div className="report-controls"><label>Período <select value={mode} onChange={e=>setMode(e.target.value)}><option value="week">Semanal</option><option value="month">Mensual</option><option value="year">Anual</option></select></label><label>Mostrar <select value={count} onChange={e=>setCount(Number(e.target.value))}>{(mode==="year"?[3,5,10]:[4,6,12,24]).map(n=><option value={n} key={n}>{n} períodos</option>)}</select></label><label className="report-compare-toggle"><input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)}/> Comparar con período anterior</label></div>
- <div className="report-kpis"><div className="report-kpi"><span>Ingresos</span><b>{money(income)}</b>{compare&&<small>Anterior: {money(prevIn)} · {percent(income,prevIn)===null?"—":`${percent(income,prevIn).toFixed(1)}%`}</small>}</div><div className="report-kpi"><span>Egresos</span><b>{money(expense)}</b>{compare&&<small>Anterior: {money(prevOut)} · {percent(expense,prevOut)===null?"—":`${percent(expense,prevOut).toFixed(1)}%`}</small>}</div><div className="report-kpi"><span>Resultado neto</span><b>{money(net)}</b>{compare&&<small>Anterior: {money(prevNet)} · {percent(net,prevNet)===null?"—":`${percent(net,prevNet).toFixed(1)}%`}</small>}</div></div>
- <div className="report-chart" style={{height:340}}>{comparison.length?<ResponsiveContainer width="100%" height="100%"><BarChart data={comparison} margin={{top:12,right:10,left:-15,bottom:0}}><CartesianGrid stroke="#eeece6" vertical={false}/><XAxis dataKey="label" axisLine={false} tickLine={false}/><YAxis axisLine={false} tickLine={false} tickFormatter={v=>`${v/1000}k`}/><Tooltip formatter={v=>money(v)}/><Bar dataKey="in" name="Ingresos" fill="#4c9477" radius={[5,5,0,0]}/><Bar dataKey="out" name="Egresos" fill="#d3a098" radius={[5,5,0,0]}/>{compare&&<><Bar dataKey="prevIn" name="Ingresos período anterior" fill="#a4c6b5"/><Bar dataKey="prevOut" name="Egresos período anterior" fill="#e6c3bc"/></>}</BarChart></ResponsiveContainer>:<div className="empty-chart">Registrá movimientos para ver comparaciones.</div>}</div></section>
- <section className="panel"><h2>Rentabilidad</h2><p className="muted">Resultado neto de movimientos (ingresos menos egresos) por período, útil para comparar tendencias.</p>{chart.map(p=><div className="rank-row" key={p.key}><b>{p.label}</b><span>{money(p.in-p.out)}</span></div>)}</section>
- <section className="panel losses-panel"><div className="panel-heading"><h2>Control de pérdidas</h2><TriangleAlert size={19}/></div><b className="loss-total">{money(movements.filter(m=>m.category==="Merma").reduce((s,m)=>s+Number(m.amount||0),0))}</b><span className="muted">Pérdidas registradas como merma</span></section></div>;
+import React, { useMemo, useState } from "react";
+import { CalendarDays, ArrowDownRight, ArrowUpRight, TrendingUp, TriangleAlert } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+
+const money = (n) => new Intl.NumberFormat("es-UY", { style: "currency", currency: "UYU", maximumFractionDigits: 0 }).format(n || 0);
+const currentMonthKey = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+};
+const monthLabel = (key) => {
+  if (!/^\\d{4}-\\d{2}$/.test(key || "")) return "Mes seleccionado";
+  const [year, month] = key.split("-").map(Number);
+  return new Date(year, month - 1, 1).toLocaleDateString("es-UY", { month: "long", year: "numeric" });
+};
+const monthStats = (movements, key) => {
+  const selected = movements.filter((m) => String(m.date || "").startsWith(key));
+  const income = selected.filter((m) => m.type === "income").reduce((sum, m) => sum + Number(m.amount || 0), 0);
+  const expense = selected.filter((m) => m.type === "expense").reduce((sum, m) => sum + Number(m.amount || 0), 0);
+  return { income, expense, net: income - expense, count: selected.length, movements: selected };
+};
+const percentChange = (current, previous) => {
+  if (!previous) return current === 0 ? "Sin variación" : "No hay base para comparar";
+  const value = ((current - previous) / Math.abs(previous)) * 100;
+  return `${value > 0 ? "+" : ""}${value.toLocaleString("es-UY", { maximumFractionDigits: 1 })}%`;
+};
+
+export default function Reports({ movements = [] }) {
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
+  const [compareEnabled, setCompareEnabled] = useState(true);
+  const [compareMonth, setCompareMonth] = useState(() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const selected = useMemo(() => monthStats(movements, selectedMonth), [movements, selectedMonth]);
+  const compared = useMemo(() => monthStats(movements, compareMonth), [movements, compareMonth]);
+  const chartData = [
+    { name: monthLabel(selectedMonth), ingresos: selected.income, egresos: selected.expense, resultado: selected.net },
+    ...(compareEnabled && compareMonth !== selectedMonth
+      ? [{ name: monthLabel(compareMonth), ingresos: compared.income, egresos: compared.expense, resultado: compared.net }]
+      : []),
+  ];
+  const losses = selected.movements.filter((m) => m.category === "Merma").reduce((sum, m) => sum + Number(m.amount || 0), 0);
+  const stats = [
+    { label: "Ingresos", value: selected.income, previous: compared.income },
+    { label: "Gastos", value: selected.expense, previous: compared.expense },
+    { label: "Resultado", value: selected.net, previous: compared.net },
+  ];
+
+  return (
+    <div className="page-content report-page">
+      <div className="welcome-row">
+        <div>
+          <p className="eyebrow">ANÁLISIS DEL NEGOCIO</p>
+          <h1>Estadísticas y comparación</h1>
+          <p className="muted">Elegí cualquier mes para consultar sus números o compararlo con otro.</p>
+        </div>
+      </div>
+
+      <section className="panel report-chart-panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Consultar un mes</h2>
+            <p className="muted">Seleccioná el mes que querés analizar. También podés revisar meses anteriores.</p>
+          </div>
+          <CalendarDays size={20} />
+        </div>
+        <div className="report-controls report-month-controls">
+          <label>
+            Mes a consultar
+            <input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} />
+          </label>
+          <label className="report-compare-toggle">
+            <input type="checkbox" checked={compareEnabled} onChange={(e) => setCompareEnabled(e.target.checked)} />
+            Comparar con otro mes
+          </label>
+          {compareEnabled && (
+            <label>
+              Comparar contra
+              <input type="month" value={compareMonth} onChange={(e) => setCompareMonth(e.target.value)} />
+            </label>
+          )}
+        </div>
+        {compareEnabled && compareMonth === selectedMonth && (
+          <p className="report-inline-note">Elegí dos meses diferentes para que la comparación tenga sentido.</p>
+        )}
+
+        <div className="report-selected-heading">
+          <div>
+            <span className="report-overline">RESUMEN DEL MES</span>
+            <h3>{monthLabel(selectedMonth)}</h3>
+            <p>{selected.count} {selected.count === 1 ? "movimiento registrado" : "movimientos registrados"}</p>
+          </div>
+          <span className="report-month-icon"><CalendarDays size={20} /></span>
+        </div>
+
+        <div className="report-kpis">
+          {stats.map((item, index) => (
+            <div className={`report-kpi ${index === 0 ? "report-income" : index === 1 ? "report-expense" : "report-result"}`} key={item.label}>
+              <span>{item.label}</span>
+              <b>{money(item.value)}</b>
+              {compareEnabled && compareMonth !== selectedMonth && (
+                <small>
+                  {item.value >= item.previous ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
+                  Frente a {monthLabel(compareMonth)}: {percentChange(item.value, item.previous)}
+                </small>
+              )}
+            </div>
+          ))}
+        </div>
+        {compareEnabled && compareMonth !== selectedMonth && (
+          <div className="report-comparison-caption">
+            <span>Comparación directa</span>
+            <p>{monthLabel(selectedMonth)} <b>vs.</b> {monthLabel(compareMonth)}. Los meses sin movimientos se muestran con valor $ 0.</p>
+          </div>
+        )}
+        <div className="report-chart" style={{ height: 320 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} margin={{ top: 14, right: 10, left: -12, bottom: 4 }}>
+              <CartesianGrid stroke="#eeece6" vertical={false} />
+              <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11 }} />
+              <YAxis axisLine={false} tickLine={false} tickFormatter={(v) => `${v / 1000}k`} tick={{ fontSize: 10 }} />
+              <Tooltip formatter={(value) => money(value)} />
+              <Bar dataKey="ingresos" name="Ingresos" fill="#4c9477" radius={[5, 5, 0, 0]} />
+              <Bar dataKey="egresos" name="Gastos" fill="#d3a098" radius={[5, 5, 0, 0]} />
+              <Bar dataKey="resultado" name="Resultado" fill="#8298b7" radius={[5, 5, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+        <p className="report-chart-help">El resultado es la diferencia entre ingresos y gastos. Un valor positivo indica ganancia; uno negativo, que los gastos superaron los ingresos.</p>
+      </section>
+
+      <div className="report-bottom-grid">
+        <section className="panel report-profitability-panel">
+          <div className="panel-heading">
+            <div><h2>Resultado de cada mes</h2><p className="muted">Ingresos menos gastos del mes consultado.</p></div>
+            <TrendingUp size={19} />
+          </div>
+          <div className="rank-row"><b>{monthLabel(selectedMonth)}</b><span>{money(selected.net)}</span></div>
+          {compareEnabled && compareMonth !== selectedMonth && (
+            <div className="rank-row"><b>{monthLabel(compareMonth)}</b><span>{money(compared.net)}</span></div>
+          )}
+        </section>
+        <section className="panel losses-panel">
+          <div className="panel-heading"><div><h2>Pérdidas por mermas</h2><p className="muted">{monthLabel(selectedMonth)}</p></div><TriangleAlert size={19} /></div>
+          <b className="loss-total">{money(losses)}</b>
+          <span className="muted">Total de movimientos registrados como merma en este mes.</span>
+        </section>
+      </div>
+    </div>
+  );
 }

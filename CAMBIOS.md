@@ -10,3 +10,11 @@ Para subir archivos en modo conectado es necesario habilitar Firebase Storage en
 
 ## Nota sobre unidades
 Si una receta utiliza una unidad indivisible para varias porciones, vender una porción aislada requeriría consumir una fracción de unidad. Esta versión rechaza esa operación para impedir inventario incorrecto. Para contabilizar producción por lotes o existencias de producto terminado, se necesita un módulo adicional de producción.
+
+## Consulta y comparación de estadísticas mensuales
+- Reportes ahora permite elegir cualquier mes mediante un selector de mes, incluidos meses anteriores.
+- Se puede activar la comparación y seleccionar un segundo mes independiente.
+- Los indicadores muestran ingresos, gastos y resultado del mes consultado, con variación frente al mes comparado.
+- El gráfico compara ambos meses y diferencia ingresos, gastos y resultado.
+- Los meses sin movimientos se muestran con importes en cero; así no desaparecen de una comparación.
+- Se reemplazó el término ambiguo «períodos» por etiquetas explícitas como «mes a consultar» y «comparar contra».

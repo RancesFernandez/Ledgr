@@ -20,6 +20,21 @@ import {
   YAxis,
 } from "recharts";
 import StatCard from "./StatCard";
+import { recipeCost, sellingPrice } from "../utils/recipe";
+const pctChange = (cur, prev) => {
+  if (!prev) return null;
+  return ((cur - prev) / Math.abs(prev)) * 100;
+};
+function Delta({ cur, prev, invert = false }) {
+  const v = pctChange(cur, prev);
+  if (v == null) return <em className="delta neutral">sin mes previo</em>;
+  const good = invert ? v <= 0 : v >= 0;
+  return (
+    <em className={`delta ${good ? "up" : "down"}`}>
+      {v >= 0 ? "▲" : "▼"} {Math.abs(v).toLocaleString("es-UY", { maximumFractionDigits: 1 })}% vs. mes anterior
+    </em>
+  );
+}
 const money = (n) =>
   new Intl.NumberFormat("es-UY", {
     style: "currency",
@@ -44,6 +59,14 @@ export default function Dashboard({
     .filter((x) => x.type === "expense")
     .reduce((s, x) => s + Number(x.amount || 0), 0);
   const net = income - expenses;
+  const prevDate = new Date();
+  prevDate.setDate(1);
+  prevDate.setMonth(prevDate.getMonth() - 1);
+  const prevMonth = prevDate.toISOString().slice(0, 7);
+  const prevMovements = movements.filter((x) => String(x.date || "").startsWith(prevMonth));
+  const prevIncome = prevMovements.filter((x) => x.type === "income").reduce((s, x) => s + Number(x.amount || 0), 0);
+  const prevExpenses = prevMovements.filter((x) => x.type === "expense").reduce((s, x) => s + Number(x.amount || 0), 0);
+  const recent = [...movements].sort((a, b) => String(b.date || "").localeCompare(String(a.date || ""))).slice(0, 5);
   const chart = movements
     .filter((m) => {
       const date = new Date(`${m.date}T12:00:00`);
@@ -74,12 +97,8 @@ export default function Dashboard({
   const costs = recipes
     .map((r) => ({
       ...r,
-      cost:
-        r.ingredients.reduce(
-          (s, x) =>
-            s + (ingredients.find((i) => i.id === x.id)?.cost || 0) * x.qty,
-          0,
-        ) + (r.labor || 0),
+      price: sellingPrice({ ...r, ingredients: r.ingredients || [] }, ingredients),
+      cost: recipeCost({ ...r, ingredients: r.ingredients || [] }, ingredients),
     }))
     .sort((a, b) => b.price - b.cost - (a.price - a.cost));
   return (
@@ -147,6 +166,7 @@ export default function Dashboard({
               {periodMovements.filter((x) => x.type === "income").length}{" "}
               movimientos
             </small>
+            <Delta cur={income} prev={prevIncome} />
           </div>
           <div className="period-value expense-value">
             <span>
@@ -158,6 +178,7 @@ export default function Dashboard({
               {periodMovements.filter((x) => x.type === "expense").length}{" "}
               movimientos
             </small>
+            <Delta cur={expenses} prev={prevExpenses} invert />
           </div>
           <div
             className={`period-value result-value ${net < 0 ? "negative-result loss-value" : "profit-value"}`}
@@ -172,6 +193,7 @@ export default function Dashboard({
                 ? "Ingresos menos gastos"
                 : "Los gastos superan los ingresos"}
             </small>
+            <Delta cur={net} prev={prevIncome - prevExpenses} />
           </div>
           <div className="period-value margin-value">
             <span>
@@ -354,7 +376,7 @@ export default function Dashboard({
                 </tr>
               </thead>
               <tbody>
-                {movements.slice(0, 4).map((m) => (
+                {recent.map((m) => (
                   <tr key={m.id}>
                     <td>
                       <div className="transaction-name">

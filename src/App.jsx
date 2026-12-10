@@ -30,6 +30,18 @@ import Recipes from "./components/Recipes";
 import Reports from "./components/Reports";
 import MovementModal from "./components/MovementModal";
 import RecordModal from "./components/RecordModal";
+import {
+  slugify,
+  nameKey,
+  netEffects,
+  applyEffect,
+  partyBadge,
+  resolvePartyId,
+  partyDeltas,
+  applyPartyDelta,
+  pickMovementFields,
+  roundMoney,
+} from "./utils/movementEffects";
 import Auth from "./components/Auth";
 const titles = {
   dashboard: "Resumen general",
@@ -49,6 +61,8 @@ export default function App() {
     [recipes, setRecipes] = useState([]),
     [parties, setParties] = useState([]),
     [recipeToEdit, setRecipeToEdit] = useState(null),
+    [movementToEdit, setMovementToEdit] = useState(null),
+    [movementDraft, setMovementDraft] = useState(null),
     [toast, setToast] = useState("");
   useEffect(() => {
     if (!auth) {
@@ -133,24 +147,20 @@ export default function App() {
       alive = false;
     };
   }, [user, demo]);
+  const toastTimer = React.useRef(null);
   function notify(s) {
     setToast(s);
-    setTimeout(() => setToast(""), 3800);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 4500);
   }
   const isDemo = demo || (!user && !firebaseConfigured);
   async function upsertParty(party, amount = 0) {
     if (!party || !String(party.name || "").trim()) return null;
     const role = party.role === "supplier" ? "supplier" : "customer";
     const name = String(party.name).trim();
-    const normalized = name
-      .normalize("NFD")
-      .replace(/[\\u0300-\\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 70);
-    if (!normalized) return null;
-    const id = `${role}-${normalized}`;
+    // Reutiliza el cliente/proveedor existente aunque cambien mayúsculas o tildes.
+    const id = resolvePartyId(parties, { ...party, role, name });
+    if (!id) return null;
     const old = parties.find((x) => x.id === id);
     const merged = {
       ...old,
@@ -167,14 +177,11 @@ export default function App() {
       purchaseCount:
         Number(old?.purchaseCount || 0) + (role === "customer" ? 1 : 0),
       operationCount: Number(old?.operationCount || 0) + 1,
-      badge:
-        role === "customer"
-          ? Number(old?.totalAmount || 0) + Number(amount || 0) >= 20000
-            ? "Cliente destacado"
-            : Number(old?.purchaseCount || 0) + 1 >= 5
-              ? "Frecuente"
-              : ""
-          : "",
+      badge: partyBadge(
+        role,
+        Number(old?.totalAmount || 0) + Number(amount || 0),
+        Number(old?.purchaseCount || 0) + (role === "customer" ? 1 : 0),
+      ),
       lastMovementAt: new Date().toISOString(),
     };
     if (isDemo) {
@@ -349,14 +356,11 @@ export default function App() {
     }
     if (!purchase) return save("movements", data);
     const today = data.date || new Date().toISOString().slice(0, 10);
-    const normalized = String(purchase.name || "")
-      .normalize("NFD")
-      .replace(/[\\u0300-\\u036f]/g, "")
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 80);
+    // Usa el insumo existente (por ID o por nombre) para no crear duplicados.
+    const existingIngredient = purchase.ingredientId
+      ? ingredients.find((i) => i.id === purchase.ingredientId)
+      : ingredients.find((i) => nameKey(i.name) === nameKey(purchase.name));
+    const normalized = existingIngredient?.id || slugify(purchase.name);
     if (
       !normalized ||
       !(Number(purchase.quantity) > 0) ||
@@ -368,19 +372,19 @@ export default function App() {
     const { inventoryPurchase: _purchase, ...cleanData } = data;
     const movementData = {
       ...cleanData,
-      inventoryPurchase: { ...purchase, normalizedName: normalized },
+      inventoryPurchase: {
+        ...purchase,
+        mode: existingIngredient ? "existing" : "new",
+        ingredientId: normalized,
+        normalizedName: normalized,
+      },
       type: "expense",
       category: "Materia prima",
       amount: Number(purchase.totalCost),
     };
     try {
       if (isDemo) {
-        let item = ingredients.find(
-          (i) =>
-            i.id === (purchase.ingredientId || normalized) ||
-            String(i.name).trim().toLowerCase() ===
-              purchase.name.trim().toLowerCase(),
-        );
+        let item = existingIngredient;
         if (item) {
           const oldStock = Number(item.stock || 0),
             nextStock = oldStock + Number(purchase.quantity);
@@ -413,7 +417,7 @@ export default function App() {
       if (!user || !firebaseConfigured)
         throw new Error("Iniciá sesión para guardar la compra.");
       await runTransaction(db, async (tx) => {
-        const ingredientId = purchase.ingredientId || normalized;
+        const ingredientId = normalized;
         const ingredientRef = doc(
           db,
           "users",
@@ -575,6 +579,29 @@ export default function App() {
       notify("No se pudo eliminar el producto: " + e.message);
     }
   }
+  function inventoryLink(reason, id, item, qty, unitCost, amount) {
+    if (reason === "Merma")
+      return {
+        inventoryConsumption: [
+          { ingredientId: id, ingredientName: item.name || "Insumo", quantity: qty, unit: item.unit || "un" },
+        ],
+      };
+    if (reason === "Compra")
+      return {
+        inventoryPurchase: {
+          mode: "existing",
+          ingredientId: id,
+          normalizedName: id,
+          name: item.name || "Insumo",
+          unit: item.unit || "un",
+          min: Number(item.min || 0),
+          quantity: qty,
+          unitCost: Number(unitCost || 0),
+          totalCost: roundMoney(amount),
+        },
+      };
+    return {};
+  }
   async function adjustStock(id, qty, direction, cost, reason) {
     const item = ingredients.find((i) => i.id === id);
     if (!item || !Number.isFinite(qty) || qty <= 0) return;
@@ -598,7 +625,14 @@ export default function App() {
         setIngredients((p) =>
           p.map((i) =>
             i.id === id
-              ? { ...i, stock, cost: reason === "Compra" ? unitCost : i.cost }
+              ? {
+                  ...i,
+                  stock,
+                  cost:
+                    reason === "Compra" && stock > 0
+                      ? (Number(i.stock || 0) * Number(i.cost || 0) + unitCost * qty) / stock
+                      : i.cost,
+                }
               : i,
           ),
         );
@@ -621,9 +655,10 @@ export default function App() {
             );
           tx.update(ingredientRef, {
             stock,
+            // Costo promedio ponderado (igual que en las compras desde Movimientos).
             cost:
-              reason === "Compra" && direction === "in" && cost > 0
-                ? unitCost
+              reason === "Compra" && direction === "in" && cost > 0 && stock > 0
+                ? (Number(current.stock || 0) * Number(current.cost || 0) + cost) / stock
                 : Number(current.cost || 0),
             updatedAt: serverTimestamp(),
           });
@@ -671,6 +706,8 @@ export default function App() {
                 reason === "Merma"
                   ? "Pérdida de inventario registrada"
                   : "Compra registrada desde inventario",
+              // Vínculo con inventario: permite editar/eliminar revirtiendo stock.
+              ...inventoryLink(reason, id, current, qty, unitCost, financialAmount),
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
@@ -702,6 +739,10 @@ export default function App() {
           invoice: "",
           method: "Inventario",
         };
+        Object.assign(
+          movement,
+          inventoryLink(reason, id, item, qty, unitCost, movement.amount),
+        );
         setMovements((p) => [movement, ...p]);
       }
       notify(
@@ -786,6 +827,8 @@ export default function App() {
             amount: totalRevenue,
             inventoryConsumption: needed.map(line => { const ingredient = ingredients.find(i => i.id === line.id); return {ingredientId: line.id, ingredientName: ingredient?.name || "Insumo", quantity: consumption(line, ingredient || {}, qty, r.yield), unit: ingredient?.unit || "un"}; }),
             recipeId: r.id, quantity: qty,
+            estimatedCost: totalEstimatedCost,
+            estimatedProfit,
             date: today,
             invoice: "",
             method: saleInfo.method || "Otro",
@@ -885,7 +928,6 @@ export default function App() {
               const ingredient = ingredients.find(i => i.id === line.id);
               return { ingredientId: line.id, ingredientName: ingredient?.name || "Insumo", quantity: consumption(line, ingredient || {}, qty, r.yield), unit: ingredient?.unit || "un" };
             }),
-            channel: saleInfo.channel || "Otro",
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -913,41 +955,221 @@ export default function App() {
       return false;
     }
   }
-  async function deleteMovement(movement) {
-    if (!window.confirm(`Eliminar “${movement.concept || "movimiento"}”? Se intentará revertir las cantidades de inventario asociadas. Esta acción no se puede deshacer.`)) return false;
-    try {
-      if (isDemo) {
-        if (movement.inventoryConsumption?.length) {
-          setIngredients(prev => prev.map(i => {
-            const line = movement.inventoryConsumption.find(x => x.ingredientId === i.id);
-            return line ? {...i, stock: Number(i.stock || 0) + Number(line.quantity || 0)} : i;
-          }));
+  async function refreshAll() {
+    const [isnap, msnap, psnap] = await Promise.all([
+      getDocs(collection(db, "users", user.uid, "ingredients")),
+      getDocs(query(collection(db, "users", user.uid, "movements"), orderBy("createdAt", "desc"))),
+      getDocs(collection(db, "users", user.uid, "parties")),
+    ]);
+    setIngredients(isnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    setMovements(msnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    setParties(psnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  }
+
+  /** Arma la versión final del movimiento editado, con el cliente/proveedor resuelto. */
+  function buildEditedMovement(original, data) {
+    const next = { ...pickMovementFields(original), ...pickMovementFields(data) };
+    const p = data.party || {};
+    const role = p.role === "supplier" ? "supplier" : "customer";
+    const name = String(p.name || "").trim();
+    if (name) {
+      const partyId = resolvePartyId(parties, { ...p, role, name });
+      const known = parties.find((x) => x.id === partyId) || {};
+      next.party = {
+        id: partyId,
+        role,
+        name,
+        phone: String(p.phone || "").trim(),
+        email: String(p.email || "").trim(),
+        taxId: String(p.taxId || "").trim(),
+        address: String(p.address || "").trim(),
+        notes: String(p.notes || "").trim(),
+        badge: known.badge || "",
+      };
+      next.partyId = partyId;
+      next.partyRole = role;
+    } else {
+      next.party = null;
+      next.partyId = "";
+      next.partyRole = role;
+    }
+    return next;
+  }
+
+  /**
+   * Aplica en una sola transacción la edición (next) o eliminación (next = null)
+   * de un movimiento: revierte el efecto anterior y aplica el nuevo sobre stock,
+   * costo promedio, clientes/proveedores e historial de stock.
+   */
+  async function commitMovementChange(original, next) {
+    const today = new Date().toISOString().slice(0, 10);
+    const label = `${next ? "Edición" : "Eliminación"} de movimiento: ${String((next || original).concept || "").slice(0, 80)}`;
+    if (isDemo) {
+      const stockDeltas = netEffects(original, next);
+      const updates = {};
+      for (const d of stockDeltas) {
+        const ing = ingredients.find((i) => i.id === d.ingredientId);
+        if (!ing) {
+          if (next && Math.abs(d.stock) > 1e-9 && (netEffects(null, next).some((x) => x.ingredientId === d.ingredientId)))
+            throw new Error(`El insumo ${d.name} ya no existe en el inventario.`);
+          continue;
         }
-        if (movement.inventoryPurchase) {
-          const p = movement.inventoryPurchase;
-          setIngredients(prev => prev.map(i => i.id === p.ingredientId ? {...i, stock: Math.max(0,Number(i.stock||0)-Number(p.quantity||0))} : i));
-        }
-        setMovements(prev => prev.filter(x => x.id !== movement.id));
-        notify("Movimiento eliminado.");
-        return true;
+        updates[ing.id] = { ...ing, ...applyEffect(ing, d) };
       }
-      if (!user) throw new Error("Iniciá sesión para eliminar.");
-      await runTransaction(db, async tx => {
-        const mRef=doc(db,"users",user.uid,"movements",movement.id);
-        const mSnap=await tx.get(mRef); if(!mSnap.exists()) throw new Error("El movimiento ya no existe.");
-        const lines=movement.inventoryConsumption||[];
-        const purchase=movement.inventoryPurchase;
-        const updates=[];
-        for(const line of lines){const ref=doc(db,"users",user.uid,"ingredients",line.ingredientId);const snap=await tx.get(ref);if(snap.exists())updates.push({ref,data:snap.data(),qty:Number(line.quantity||0),direction:"in"});}
-        if(purchase?.ingredientId){const ref=doc(db,"users",user.uid,"ingredients",purchase.ingredientId);const snap=await tx.get(ref);if(snap.exists())updates.push({ref,data:snap.data(),qty:Number(purchase.quantity||0),direction:"out"});}
-        updates.forEach(({ref,data,qty,direction})=>{const stock=Number(data.stock||0)+(direction==="in"?qty:-qty);if(stock<0)throw new Error("No se puede revertir la compra: el stock actual no alcanza para revertirla.");tx.update(ref,{stock,updatedAt:serverTimestamp()});});
-        tx.delete(mRef);
-      });
-      const [isnap,msnap]=await Promise.all([getDocs(collection(db,"users",user.uid,"ingredients")),getDocs(query(collection(db,"users",user.uid,"movements"),orderBy("createdAt","desc")))]);
-      setIngredients(isnap.docs.map(d=>({id:d.id,...d.data()})));setMovements(msnap.docs.map(d=>({id:d.id,...d.data()})));
-      notify("Movimiento eliminado y cantidades asociadas revertidas cuando había datos de vínculo.");
+      const pUpdates = {};
+      for (const d of partyDeltas(original, next)) {
+        const old = parties.find((x) => x.id === d.partyId);
+        if (old) pUpdates[d.partyId] = { ...old, ...applyPartyDelta(old, d) };
+        else if (next && d.partyId === next.partyId)
+          pUpdates[d.partyId] = { ...next.party, ...applyPartyDelta({ role: d.role }, d), lastMovementAt: new Date().toISOString() };
+      }
+      if (next?.partyId) {
+        const base = pUpdates[next.partyId] || parties.find((x) => x.id === next.partyId);
+        if (base) pUpdates[next.partyId] = mergeContact(base, next.party);
+      }
+      setIngredients((prev) => prev.map((i) => updates[i.id] || i));
+      setParties((prev) => [
+        ...Object.values(pUpdates).filter((x) => !prev.some((p) => p.id === x.id)),
+        ...prev.map((p) => pUpdates[p.id] || p),
+      ]);
+      setMovements((prev) =>
+        next
+          ? prev.map((m) => (m.id === original.id ? { ...next, id: m.id, createdAt: m.createdAt, updatedAt: new Date().toISOString() } : m))
+          : prev.filter((m) => m.id !== original.id),
+      );
+      return;
+    }
+    if (!user || !firebaseConfigured) throw new Error("Iniciá sesión para guardar los cambios.");
+    await runTransaction(db, async (tx) => {
+      // 1) Lecturas (Firestore exige leer todo antes de escribir).
+      const mRef = doc(db, "users", user.uid, "movements", original.id);
+      const mSnap = await tx.get(mRef);
+      if (!mSnap.exists()) throw new Error("El movimiento ya no existe. Actualizá la página.");
+      const stored = { id: mSnap.id, ...mSnap.data() };
+      const stockDeltas = netEffects(stored, next);
+      const ingredientSnaps = [];
+      for (const d of stockDeltas) {
+        const ref = doc(db, "users", user.uid, "ingredients", d.ingredientId);
+        ingredientSnaps.push({ ref, snap: await tx.get(ref), delta: d });
+      }
+      const pDeltas = partyDeltas(stored, next);
+      const partyIds = new Set(pDeltas.map((d) => d.partyId));
+      if (next?.partyId) partyIds.add(next.partyId);
+      const partySnaps = {};
+      for (const pid of partyIds) {
+        const ref = doc(db, "users", user.uid, "parties", pid);
+        partySnaps[pid] = { ref, snap: await tx.get(ref) };
+      }
+      // 2) Cálculos y validaciones.
+      const ingredientWrites = [];
+      for (const { ref, snap, delta } of ingredientSnaps) {
+        if (!snap.exists()) {
+          // Al eliminar o al quitar un insumo borrado, no hay nada que revertir.
+          const stillUsed = next && netEffects(null, next).some((x) => x.ingredientId === delta.ingredientId);
+          if (stillUsed) throw new Error(`El insumo ${delta.name} ya no existe en el inventario.`);
+          continue;
+        }
+        const current = snap.data();
+        ingredientWrites.push({ ref, current, delta, result: applyEffect(current, delta) });
+      }
+      // 3) Escrituras.
+      for (const { ref, current, delta, result } of ingredientWrites) {
+        tx.update(ref, { stock: result.stock, cost: result.cost, updatedAt: serverTimestamp() });
+        const qty = Math.abs(result.stock - Number(current.stock || 0));
+        if (qty > 0) {
+          tx.set(doc(collection(db, "users", user.uid, "stockMovements")), {
+            ingredientId: ref.id,
+            ingredientName: current.name || delta.name,
+            direction: result.stock > Number(current.stock || 0) ? "in" : "out",
+            reason: label,
+            quantity: qty,
+            unit: current.unit || delta.unit || "un",
+            unitCost: result.cost,
+            totalCost: roundMoney(qty * result.cost),
+            date: today,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      for (const pid of partyIds) {
+        const { ref, snap } = partySnaps[pid];
+        const delta = pDeltas.find((d) => d.partyId === pid);
+        if (snap.exists()) {
+          let data = snap.data();
+          const patch = {};
+          if (delta) Object.assign(patch, applyPartyDelta(data, delta));
+          if (next?.partyId === pid) Object.assign(patch, contactPatch(data, next.party), { lastMovementAt: new Date().toISOString() });
+          if (Object.keys(patch).length) tx.set(ref, { ...patch, updatedAt: serverTimestamp() }, { merge: true });
+        } else if (next?.partyId === pid) {
+          const stats = applyPartyDelta({ role: next.partyRole }, delta || { amount: 0, purchases: 0, operations: 0 });
+          const { badge: _b, ...contact } = next.party;
+          tx.set(ref, {
+            ...contact,
+            id: pid,
+            role: next.partyRole,
+            ...stats,
+            lastMovementAt: new Date().toISOString(),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      if (next) tx.update(mRef, { ...pickMovementFields(next), updatedAt: serverTimestamp() });
+      else tx.delete(mRef);
+    });
+    await refreshAll();
+  }
+
+  function contactPatch(old, party) {
+    const patch = { name: party.name };
+    for (const k of ["phone", "email", "taxId", "address", "notes"])
+      if (String(party[k] || "").trim()) patch[k] = String(party[k]).trim();
+    if (!old?.name) patch.name = party.name;
+    return patch;
+  }
+  function mergeContact(base, party) {
+    return { ...base, ...contactPatch(base, party) };
+  }
+
+  async function updateMovement(original, data) {
+    try {
+      const next = buildEditedMovement(original, data);
+      await commitMovementChange(original, next);
+      notify("Movimiento actualizado. Stock, costos y clientes/proveedores se recalcularon.");
       return true;
-    } catch(e){notify("No se pudo eliminar: "+e.message);return false;}
+    } catch (e) {
+      notify("No se pudo editar: " + e.message);
+      return { error: e.message };
+    }
+  }
+
+  async function deleteMovement(movement) {
+    const linked = movement.inventoryConsumption?.length || movement.inventoryPurchase;
+    if (
+      !window.confirm(
+        `¿Eliminar “${movement.concept || "movimiento"}”?${linked ? " Las cantidades de inventario asociadas se revertirán." : ""} Esta acción no se puede deshacer.`,
+      )
+    )
+      return false;
+    try {
+      await commitMovementChange(movement, null);
+      notify(linked ? "Movimiento eliminado e inventario revertido." : "Movimiento eliminado.");
+      return true;
+    } catch (e) {
+      notify("No se pudo eliminar: " + e.message);
+      return false;
+    }
+  }
+  function openNewMovement() {
+    setMovementToEdit(null);
+    setMovementDraft(null);
+    setModal("movement");
+  }
+  function closeMovementModal() {
+    setModal("");
+    setMovementToEdit(null);
+    setMovementDraft(null);
   }
   async function logout() {
     if (user && auth) await signOut(auth);
@@ -982,11 +1204,25 @@ export default function App() {
         movements={movements}
         ingredients={ingredients}
         recipes={recipes}
-        onAdd={() => setModal("movement")}
+        onAdd={openNewMovement}
         onNavigate={setActive}
       />
     ) : active === "movements" ? (
-      <Movements movements={movements} onAdd={() => setModal("movement")} onDelete={deleteMovement} />
+      <Movements
+        movements={movements}
+        onAdd={openNewMovement}
+        onDelete={deleteMovement}
+        onEdit={(m) => {
+          setMovementDraft(null);
+          setMovementToEdit(m);
+          setModal("movement");
+        }}
+        onDuplicate={(m) => {
+          setMovementToEdit(null);
+          setMovementDraft(m);
+          setModal("movement");
+        }}
+      />
     ) : active === "inventory" ? (
       <Inventory
         ingredients={ingredients}
@@ -1071,8 +1307,15 @@ export default function App() {
       </main>
       {modal === "movement" && (
         <MovementModal
-          onClose={() => setModal("")}
-          onSave={addMovement}
+          key={movementToEdit?.id || movementDraft?.id || "new"}
+          onClose={closeMovementModal}
+          onSave={
+            movementToEdit
+              ? (data) => updateMovement(movementToEdit, data)
+              : addMovement
+          }
+          initial={movementToEdit || movementDraft}
+          mode={movementToEdit ? "edit" : movementDraft ? "duplicate" : "new"}
           ingredients={ingredients}
           parties={parties}
         />

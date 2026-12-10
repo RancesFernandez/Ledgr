@@ -1042,3 +1042,80 @@ input::placeholder,textarea::placeholder{color:#a0aaa3}
   .report-chart { height:280px !important; }
   .report-bottom-grid { grid-template-columns:1fr; }
 }
+
+/* ==== Edición de movimientos, filtros avanzados y reportes (v2) ==== */
+.movement-totals-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.movement-total-card small{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
+.movement-total-card.balance.negative b{color:#b4534b}
+.movement-total-card.ticket{border-top:3px solid #8298b7}
+.movement-filters{display:flex;flex-wrap:wrap;gap:12px;padding:12px 0 14px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.movement-filters label{display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:700;color:#5c6878;min-width:150px;flex:1 1 150px;max-width:220px}
+.movement-filters select,.movement-filters input{min-height:38px;border:1px solid #dce3ed;border-radius:9px;padding:7px 10px;font:inherit;font-size:12px;font-weight:500;color:var(--ink);background:#fff}
+.movement-filters select:focus,.movement-filters input:focus{outline:none;border-color:#6685b8;box-shadow:var(--focus-ring)}
+.search-box{position:relative}
+.search-clear{border:0;background:#eef2f8;color:#5c6878;border-radius:50%;width:22px;height:22px;display:grid;place-items:center;cursor:pointer;flex:none}
+.filter-button:disabled,.btn-secondary:disabled{opacity:.5;cursor:not-allowed}
+.clickable-row{cursor:pointer;transition:background .12s}
+.clickable-row:hover{background:#f7f9fc}
+.party-cell{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.movement-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.mv-badge{display:inline-flex;align-items:center;gap:3px;font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.01em;padding:2px 6px;border-radius:999px;background:#eef2f8;color:#4d6999;white-space:nowrap}
+.mv-badge.sale{background:#e6f2ec;color:#2f7556}
+.mv-badge.purchase{background:#f6eee2;color:#8a6125}
+.mv-badge.stock{background:#eef0fb;color:#5a5fa8}
+.mv-badge.edited{background:#f2f2ef;color:#6f7468}
+.row-actions{display:inline-flex;gap:4px;justify-content:flex-end}
+.row-action{width:32px;height:32px;display:grid;place-items:center;border:1px solid #e1e6ee;background:#fff;color:#5c6878;border-radius:8px;cursor:pointer;transition:.15s}
+.row-action:hover{background:#eef2f8;color:#4d6999;border-color:#cfd9e8}
+.row-action.danger:hover{background:#fbeeed;color:#b4534b;border-color:#efcfcb}
+.movement-action-cell{text-align:right;white-space:nowrap}
+.movement-audit{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);margin:10px 0 0}
+.detail-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.detail-actions .spacer{flex:1}
+.detail-actions button{display:inline-flex;align-items:center;gap:6px}
+.btn-danger{border:1px solid #efcfcb;background:#fff;color:#b4534b;border-radius:11px;padding:10px 16px;font-size:12px;font-weight:700;min-height:43px;cursor:pointer}
+.btn-danger:hover{background:#fbeeed}
+.edit-kind-banner{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:11px;background:#f1f5fb;border:1px solid #dce5f2;color:#3f5270;font-size:12.5px;line-height:1.5;margin:4px 0 14px}
+.edit-kind-banner svg{flex:none;margin-top:2px}
+.sale-edit-summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-self:end}
+.sale-edit-summary div{background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.sale-edit-summary span{display:block;font-size:11px;color:var(--muted)}
+.sale-edit-summary b{font-size:16px}
+b.income,.income>b,svg.income{color:#2f7556}
+b.expense,svg.expense{color:#b4534b}
+.impact-preview{margin-top:14px;border:1px dashed #c9d5e6;border-radius:11px;padding:12px 14px;background:#fafcff}
+.impact-title{display:flex;align-items:center;gap:7px;font-size:12.5px;color:#3f5270;margin-bottom:6px}
+.impact-preview ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.impact-preview li{display:flex;align-items:center;gap:8px;font-size:12.5px}
+.impact-preview li span{flex:1}
+.form-error{display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 12px;border-radius:10px;background:#fbeeed;border:1px solid #efcfcb;color:#9b443d;font-size:12.5px;font-weight:600}
+.delta{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:6px}
+.delta.up{color:#2f7556}.delta.down{color:#b4534b}.delta.neutral{color:var(--muted);font-weight:500}
+.report-trend-panel{margin-top:18px}
+.report-insights-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+.breakdown-list{display:grid;gap:12px;margin-top:6px}
+.breakdown-top{display:flex;justify-content:space-between;gap:10px;font-size:12.5px}
+.breakdown-top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.breakdown-top span{white-space:nowrap;font-weight:700}
+.breakdown-top small{color:var(--muted);font-weight:500;margin-left:4px}
+.breakdown-bar{height:7px;border-radius:99px;background:#eef1f6;margin:5px 0 3px;overflow:hidden}
+.breakdown-bar i{display:block;height:100%;border-radius:99px}
+.breakdown-bar i.expense{background:#d3a098}.breakdown-bar i.income{background:#4c9477}.breakdown-bar i.brand{background:#6685b8}
+.breakdown-row>small{font-size:11px}
+@media (max-width:1100px){.movement-totals-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .report-insights-grid{grid-template-columns:1fr}
+  .movement-filters label{max-width:none;flex:1 1 calc(50% - 12px);min-width:0}
+  .sale-edit-summary{grid-column:1/-1}
+  .detail-actions .spacer{display:none}
+  .detail-actions button{flex:1 1 auto;justify-content:center}
+}
+@media (max-width:480px){.movement-totals-4{grid-template-columns:1fr}}
+.report-insights-grid>.panel,.report-bottom-grid>.panel{margin:0}
+.report-insights-grid{align-items:stretch}
+.movement-toolbar .search-box{flex:1 1 280px;min-width:220px}
+.breakdown-bar i{height:7px;width:auto;margin:0;padding:0;background:none;border:0}
+.breakdown-bar i.tone-expense{background:#d3a098}.breakdown-bar i.tone-income{background:#4c9477}.breakdown-bar i.tone-brand{background:#6685b8}
+.movement-totals.movement-totals-4 .movement-total-card:last-child{grid-column:auto}
+@media (max-width:620px){.movement-totals.movement-totals-4{grid-template-columns:1fr 1fr}}
+@media (max-width:760px){.movement-toolbar .search-box{flex:0 0 auto;min-width:0;width:100%}}

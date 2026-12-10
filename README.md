@@ -19,7 +19,7 @@ Aplicación web para gestión financiera, inventario, recetas y control de costo
 
 ## Funciones incluidas
 - Resumen con métricas, flujo de caja y movimientos recientes.
-- Alta de ingresos y gastos, categorías, fecha, método, notas y número de factura.
+- Alta, **edición**, duplicado y eliminación de ingresos y gastos. Al editar se recalculan en una transacción el stock, el costo promedio y los totales de clientes y proveedores (ver `CAMBIOS_EDICION_MOVIMIENTOS.md`).
 - Búsqueda, filtros y exportación CSV.
 - Inventario de materias primas con unidades, stock mínimo, vencimiento, costo y ajustes.
 - Registro de compras y mermas desde inventario.
@@ -60,4 +60,6 @@ src/
   styles.css
 firestore.rules
 ```
-\n## Datos iniciales\nLa aplicación comienza sin movimientos, insumos ni recetas de muestra. Los indicadores y gráficos se mantienen en cero o muestran estados vacíos hasta que registres información. Para conservar los datos entre sesiones, configurá Firebase con las instrucciones anteriores.\n
+
+## Datos iniciales
+La aplicación comienza sin movimientos, insumos ni recetas de muestra. Los indicadores y gráficos se mantienen en cero o muestran estados vacíos hasta que registres información. Para conservar los datos entre sesiones, configurá Firebase con las instrucciones anteriores.

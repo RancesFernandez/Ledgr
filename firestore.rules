@@ -52,7 +52,8 @@ service cloud.firestore {
         && (!('taxId' in request.resource.data.party) || (request.resource.data.party.taxId is string && request.resource.data.party.taxId.size() <= 60))
         && (!('address' in request.resource.data.party) || (request.resource.data.party.address is string && request.resource.data.party.address.size() <= 240))
       ))
-      && (!('inventoryPurchase' in request.resource.data) || request.resource.data.inventoryPurchase is map)\n      && (!('inventoryConsumption' in request.resource.data) || (request.resource.data.inventoryConsumption is list && request.resource.data.inventoryConsumption.size() <= 100));
+      && (!('inventoryPurchase' in request.resource.data) || request.resource.data.inventoryPurchase is map)
+      && (!('inventoryConsumption' in request.resource.data) || (request.resource.data.inventoryConsumption is list && request.resource.data.inventoryConsumption.size() <= 100));
     }
 
     function validIngredient(ingredientId) {
